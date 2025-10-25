@@ -1,0 +1,416 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width,initial-scale=1" />
+  <title>Fast Typer Challenge — Preview with Timer & Dark Phrase</title>
+  <style>
+    :root{
+      --bg:#071026;
+      --card:#0b1220;
+      --accent:#7c3aed;
+      --muted:#9ca3af;
+      --correct:#16a34a;
+      --incorrect:#ef4444;
+      --glass: rgba(255,255,255,0.03);
+      --radius:12px;
+    }
+
+    *{box-sizing:border-box;font-family:Inter, ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial;}
+
+    html,body{
+      height:100%;
+      margin:0;
+      background:linear-gradient(180deg, #071026 0%, #07182b 100%);
+      color:#e6eef8;
+      -webkit-font-smoothing:antialiased;
+      -moz-osx-font-smoothing:grayscale;
+    }
+
+    .container{
+      max-width:920px;
+      margin:36px auto;
+      padding:22px;
+      background:linear-gradient(180deg, rgba(255,255,255,0.02), rgba(255,255,255,0.01));
+      border-radius:var(--radius);
+      box-shadow: 0 8px 30px rgba(2,6,23,0.6);
+      border: 1px solid rgba(255,255,255,0.03);
+    }
+
+    h1{
+      margin:0 0 14px 0;
+      font-size:24px;
+    }
+
+    .controls{
+      display:flex;
+      gap:12px;
+      align-items:center;
+      margin-bottom:14px;
+      flex-wrap:wrap;
+    }
+
+    .controls label{ color:var(--muted); font-size:14px; }
+    select, button, input[type="number"]{
+      padding:8px 12px;
+      border-radius:8px;
+      border:1px solid rgba(255,255,255,0.06);
+      background:var(--glass);
+      color:inherit;
+      outline:none;
+      font-size:14px;
+    }
+
+    button#start-button{
+      cursor:pointer;
+      background:linear-gradient(90deg,var(--accent), #5b21b6);
+      border:none;
+      color:white;
+      box-shadow: 0 6px 18px rgba(124,58,237,0.18);
+    }
+
+    #target-text{
+      margin:14px 0;
+      padding:18px;
+      min-height:84px;
+      border-radius:10px;
+      background:rgba(255,255,255,0.02);
+      font-size:18px;
+      line-height:1.6;
+      white-space:pre-wrap;
+      border:1px dashed rgba(255,255,255,0.02);
+    }
+
+    #target-text .char{
+      transition:background-color .08s, color .08s;
+      display:inline-block;
+      padding:1px 2px;
+      border-radius:3px;
+    }
+
+    #target-text .correct{
+      color:var(--correct);
+      background: rgba(22,163,74,0.06);
+    }
+
+    #target-text .incorrect{
+      color:var(--incorrect);
+      background: rgba(239,68,68,0.06);
+    }
+
+    #target-text .pending{
+      color:var(--muted);
+    }
+
+    /* Dark phrase style: applies when the substring "this and that" is present */
+    #target-text .dark-phrase {
+      /* make the phrase visually darker than the surrounding text:
+         darker background + slightly brighter foreground for contrast */
+      background: rgba(2,6,23,0.85);
+      color: #cbd5e1;
+      padding: 2px 6px;
+      border-radius:6px;
+      font-weight:600;
+      margin-right:0;
+    }
+
+    textarea#user-input{
+      width:100%;
+      margin-top:10px;
+      padding:12px;
+      font-size:16px;
+      border-radius:10px;
+      border:1px solid rgba(255,255,255,0.04);
+      background: rgba(255,255,255,0.01);
+      color:inherit;
+      resize:vertical;
+      min-height:100px;
+      outline:none;
+    }
+
+    #results{
+      margin-top:12px;
+      display:flex;
+      gap:18px;
+      align-items:center;
+      flex-wrap:wrap;
+      color:var(--muted);
+    }
+
+    #results p{ margin:0; font-size:15px; }
+
+    .small{ font-size:13px; color:var(--muted); }
+
+    @media (max-width:700px){
+      .controls{ flex-direction:column; align-items:stretch; gap:8px; }
+    }
+  </style>
+</head>
+<body>
+  <div class="container">
+    <h1>🚀 Fast Typer Challenge — Timer & "this and that" dark phrase</h1>
+
+    <div class="controls">
+      <label for="difficulty-select">Choose Level:</label>
+      <select id="difficulty-select">
+        <option value="easy">Easy (Short, Common Words)</option>
+        <option value="medium" selected>Medium (Standard Sentences)</option>
+        <option value="intermediate">Intermediate (Longer Paragraphs, Punctuation)</option>
+      </select>
+
+      <label for="time-limit" class="small">Time Limit (seconds):</label>
+      <input id="time-limit" type="number" min="5" max="300" value="60" />
+
+      <button id="start-button">Start Game</button>
+    </div>
+
+    <div id="target-text">
+      Select a level and click 'Start' to begin the challenge!
+    </div>
+
+    <textarea
+      id="user-input"
+      placeholder="Start typing the text here..."
+      rows="5"
+      disabled
+    ></textarea>
+
+    <div id="results">
+      <p>Elapsed: <span id="time-display">0.0</span>s</p>
+      <p>Remaining: <span id="remaining-display">0</span>s</p>
+      <p>WPM: <span id="wpm-display">0</span></p>
+      <p>Accuracy: <span id="accuracy-display">100%</span></p>
+    </div>
+  </div>
+
+  <script>
+    (function () {
+      const startButton = document.getElementById('start-button');
+      const difficultySelect = document.getElementById('difficulty-select');
+      const targetTextEl = document.getElementById('target-text');
+      const userInput = document.getElementById('user-input');
+      const timeDisplay = document.getElementById('time-display');
+      const remainingDisplay = document.getElementById('remaining-display');
+      const wpmDisplay = document.getElementById('wpm-display');
+      const accuracyDisplay = document.getElementById('accuracy-display');
+      const timeLimitInput = document.getElementById('time-limit');
+
+      // Text banks by difficulty. One of the entries contains the phrase "this and that"
+      const TEXT_BANK = {
+        easy: [
+          "cat dog sun run ball cake time home car tree",
+          "the quick brown fox jumps over the lazy dog",
+          "easy typing words for practice short and sweet",
+          "this and that are short words to try" // includes the phrase
+        ],
+        medium: [
+          "Typing quickly takes practice. Focus on accuracy first, then speed will follow.",
+          "Today is a good day to learn something new and make small, steady improvements.",
+          "Keep your fingers relaxed and eyes on the screen; rhythm helps maintain consistent WPM.",
+          "This exercise contains the words this and that to show the dark phrase styling."
+        ],
+        intermediate: [
+          "As punctuation and longer sentences appear, concentrate on maintaining rhythm while reading ahead just a touch to anticipate commas and periods.",
+          "Typing a paragraph quickly requires both familiarity with punctuation keys and the ability to correct errors without losing focus on the overall flow.",
+          "Complex passages with varied vocabulary are excellent for building dexterity: they force you to adapt finger paths and strengthen accuracy under pressure."
+        ]
+      };
+
+      let target = '';
+      let startTime = null;
+      let elapsedInterval = null;
+      let countdownInterval = null;
+      let remainingSeconds = 0;
+      let finished = false;
+      const DARK_PHRASE = "this and that"; // phrase to highlight darker
+
+      function getRandomText(diff) {
+        const list = TEXT_BANK[diff] || TEXT_BANK.medium;
+        return list[Math.floor(Math.random() * list.length)];
+      }
+
+      function findDarkIndices(text, phrase) {
+        // mark indices covered by every occurrence of phrase (case-insensitive)
+        const lower = text.toLowerCase();
+        const p = phrase.toLowerCase();
+        const indices = new Array(text.length).fill(false);
+        if (p.length === 0) return indices;
+        let pos = lower.indexOf(p);
+        while (pos !== -1) {
+          for (let i = pos; i < pos + p.length && i < indices.length; i++) indices[i] = true;
+          pos = lower.indexOf(p, pos + 1);
+        }
+        return indices;
+      }
+
+      function renderTargetText() {
+        targetTextEl.innerHTML = '';
+        const darkIndices = findDarkIndices(target, DARK_PHRASE);
+        for (let i = 0; i < target.length; i++) {
+          const ch = target[i];
+          const span = document.createElement('span');
+          span.textContent = ch;
+          span.className = 'char pending' + (darkIndices[i] ? ' dark-phrase' : '');
+          targetTextEl.appendChild(span);
+        }
+      }
+
+      function resetState() {
+        clearInterval(elapsedInterval);
+        clearInterval(countdownInterval);
+        startTime = null;
+        elapsedInterval = null;
+        countdownInterval = null;
+        remainingSeconds = 0;
+        finished = false;
+        timeDisplay.textContent = '0.0';
+        remainingDisplay.textContent = '0';
+        wpmDisplay.textContent = '0';
+        accuracyDisplay.textContent = '100%';
+      }
+
+      function startElapsedTimer() {
+        startTime = performance.now();
+        elapsedInterval = setInterval(() => {
+          const elapsed = (performance.now() - startTime) / 1000;
+          timeDisplay.textContent = elapsed.toFixed(1);
+        }, 100);
+      }
+
+      function stopElapsedTimer() {
+        if (elapsedInterval) {
+          clearInterval(elapsedInterval);
+          elapsedInterval = null;
+        }
+      }
+
+      function startCountdown(seconds) {
+        remainingSeconds = Math.max(0, Math.floor(seconds));
+        remainingDisplay.textContent = remainingSeconds;
+        countdownInterval = setInterval(() => {
+          remainingSeconds--;
+          remainingDisplay.textContent = remainingSeconds;
+          if (remainingSeconds <= 0) {
+            // time up
+            clearInterval(countdownInterval);
+            countdownInterval = null;
+            finishTest(true); // finish due to timeout
+          }
+        }, 1000);
+      }
+
+      function stopCountdown() {
+        if (countdownInterval) {
+          clearInterval(countdownInterval);
+          countdownInterval = null;
+        }
+      }
+
+      function computeStats(textValue) {
+        const spans = targetTextEl.querySelectorAll('.char');
+        const typed = Array.from(textValue);
+        let correctChars = 0;
+        for (let i = 0; i < spans.length; i++) {
+          const expected = spans[i].textContent;
+          const typedChar = typed[i];
+          if (typedChar == null) {
+            spans[i].className = spans[i].className.replace(/\b(correct|incorrect)\b/g, '').trim();
+            if (!spans[i].className.includes('pending')) spans[i].className += ' pending';
+          } else if (typedChar === expected) {
+            spans[i].className = spans[i].className.replace(/\b(pending|incorrect)\b/g, '').trim() + ' correct';
+            correctChars++;
+          } else {
+            spans[i].className = spans[i].className.replace(/\b(pending|correct)\b/g, '').trim() + ' incorrect';
+          }
+        }
+
+        const totalTyped = textValue.length;
+        const effectiveCorrect = correctChars;
+        const accuracy = totalTyped === 0 ? 100 : Math.max(0, (effectiveCorrect / totalTyped) * 100);
+
+        const elapsedSeconds = startTime ? Math.max(0.001, (performance.now() - startTime) / 1000) : 0.001;
+        const minutes = elapsedSeconds / 60;
+        const wpm = minutes > 0 ? (effectiveCorrect / 5) / minutes : 0;
+
+        return {
+          correctChars: effectiveCorrect,
+          totalTyped,
+          accuracy: Math.min(100, accuracy),
+          wpm: Math.max(0, Math.round(wpm))
+        };
+      }
+
+      function finishTest(byTimeout = false) {
+        if (finished) return;
+        finished = true;
+        stopElapsedTimer();
+        stopCountdown();
+        userInput.disabled = true;
+        const finalText = userInput.value;
+        const stats = computeStats(finalText);
+        // ensure final time displayed is accurate
+        const finalElapsed = startTime ? (performance.now() - startTime) / 1000 : 0;
+        timeDisplay.textContent = finalElapsed.toFixed(1);
+        wpmDisplay.textContent = stats.wpm;
+        accuracyDisplay.textContent = stats.accuracy.toFixed(1) + '%';
+        startButton.textContent = 'Restart Game';
+        if (byTimeout) {
+          // optionally indicate time up in UI (user sees remaining 0)
+          // no alert, keep it unobtrusive
+        }
+      }
+
+      userInput.addEventListener('input', (e) => {
+        if (!startTime && !finished) {
+          startElapsedTimer();
+        }
+        const value = userInput.value;
+        const stats = computeStats(value);
+
+        timeDisplay.textContent = startTime ? ((performance.now() - startTime) / 1000).toFixed(1) : '0.0';
+        wpmDisplay.textContent = stats.wpm;
+        accuracyDisplay.textContent = stats.accuracy.toFixed(1) + '%';
+
+        // finish if user typed the entire target (or longer)
+        if (!finished && value.length >= target.length) {
+          const allCorrect = stats.correctChars === target.length;
+          // If all correct OR they've reached target length, finish (as before)
+          if (allCorrect || value.length >= target.length) {
+            finishTest(false);
+          }
+        }
+      });
+
+      // Prevent pasting to keep fairness
+      userInput.addEventListener('paste', (e) => e.preventDefault());
+
+      startButton.addEventListener('click', () => {
+        // Reset UI and state
+        resetState();
+        userInput.disabled = false;
+        userInput.value = '';
+        userInput.focus();
+
+        // choose text and render
+        const diff = difficultySelect.value;
+        target = getRandomText(diff);
+        renderTargetText();
+
+        // setup timers
+        const timeLimit = parseInt(timeLimitInput.value, 10) || 60;
+        remainingDisplay.textContent = timeLimit;
+        timeDisplay.textContent = '0.0';
+
+        // Start countdown and wait for first keystroke to start elapsed timer
+        // Start both now so user sees remaining time decreasing immediately.
+        startElapsedTimer();
+        startCountdown(timeLimit);
+
+        startButton.textContent = 'Restart Game';
+      });
+
+      // initialize with default message preserved in HTML
+    })();
+  </script>
+</body>
+</html>
